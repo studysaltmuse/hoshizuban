@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星図盤（Hoshizuban）— 星座早見と観測記録</title>
+<meta name="description" content="日時と場所から今夜の星空を描く星座早見盤。主要20星座・約110の恒星、月の満ち欠け、見た星座の観測記録つき。">
+<meta name="theme-color" content="#0b1026">
+<style>
+:root{
+  color-scheme:dark;
+  --night:#0b1026; --night-2:#111836; --plate:#161e42; --plate-2:#1c2652;
+  --brass:#c9a45c; --brass-dim:#8f743d; --parchment:#ece5d3; --muted:#a9b2d4;
+  --starlight:#9fc2ff; --line:rgba(201,164,92,.32); --focus:#ffd98a;
+  --radius-s:8px; --radius-m:12px; --radius-l:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:radial-gradient(1200px 700px at 30% -10%,#1a2350 0%,var(--night) 55%);color:var(--parchment);
+  font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;line-height:1.65;min-height:100vh}
+.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:12px;background:var(--plate);padding:8px 14px;z-index:9;border-radius:var(--radius-s)}
+header{max-width:1180px;margin:0 auto;padding:28px 20px 4px;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px}
+h1{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-size:clamp(30px,5vw,44px);margin:0;letter-spacing:.14em;font-weight:600}
+h1 .en{font-size:.42em;letter-spacing:.3em;color:var(--brass);margin-left:14px}
+.lede{color:var(--muted);margin:0;max-width:62ch}
+main{max-width:1180px;margin:0 auto;padding:16px 20px 40px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,.85fr);gap:24px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.chart-wrap{background:linear-gradient(180deg,var(--plate),var(--night-2));border:1px solid var(--line);border-radius:var(--radius-l);
+  padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(236,229,211,.06)}
+canvas#sky{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:50%;touch-action:manipulation;cursor:crosshair}
+.chart-note{color:var(--muted);font-size:13px;margin:12px 4px 0}
+.panel{display:flex;flex-direction:column;gap:16px}
+.card{background:var(--plate);border:1px solid var(--line);border-radius:var(--radius-l);padding:16px 18px;
+  box-shadow:0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(236,229,211,.05)}
+.card h2{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-size:18px;margin:0 0 10px;letter-spacing:.1em;color:var(--parchment)}
+.card h2 .sub{font-size:12px;color:var(--brass);letter-spacing:.18em;margin-left:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+label{font-size:13px;color:var(--muted)}
+input,select,button{font:inherit;font-size:16px;color:var(--parchment)}
+input[type="date"],input[type="time"],select{background:var(--night-2);border:1px solid var(--line);border-radius:var(--radius-s);padding:9px 10px;min-height:44px}
+input[type="range"]{flex:1;min-width:140px;accent-color:var(--brass);min-height:44px}
+button{background:var(--plate-2);border:1px solid var(--line);border-radius:var(--radius-s);padding:9px 16px;min-height:44px;cursor:pointer;
+  transition:background-color .15s ease,border-color .15s ease}
+button:hover{background:#242f63;border-color:var(--brass-dim)}
+button.primary{background:var(--brass);color:#241a05;border-color:var(--brass);font-weight:700}
+button.primary:hover{background:#d9b76e}
+button[aria-pressed="true"]{background:var(--brass);color:#241a05;border-color:var(--brass);font-weight:700}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.clock{font-variant-numeric:tabular-nums;font-size:15px}
+.clock b{font-size:22px;letter-spacing:.04em}
+.moonline{display:flex;gap:14px;align-items:center}
+.moonline canvas{flex:none}
+.muted{color:var(--muted);font-size:13.5px}
+#starInfo{min-height:76px}
+#starInfo .name{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:22px;letter-spacing:.06em}
+#starInfo .meta{color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
+.progress{height:10px;background:var(--night-2);border:1px solid var(--line);border-radius:99px;overflow:hidden;margin:8px 0 4px}
+.progress i{display:block;height:100%;background:linear-gradient(90deg,var(--brass-dim),var(--brass));width:0;transition:width .4s ease}
+.const-list{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.const-list li{display:flex;align-items:center;gap:8px}
+.const-list button{flex:1;text-align:left;padding:8px 10px;font-size:14.5px;display:flex;justify-content:space-between;gap:6px;align-items:center}
+.const-list .vis{font-size:11.5px;color:var(--starlight);white-space:nowrap}
+.const-list .done .vis{color:var(--brass)}
+.const-list button[aria-pressed="true"] .vis{color:#5c4712}
+footer{max-width:1180px;margin:0 auto;padding:0 20px 36px;color:var(--muted);font-size:13px}
+footer a{color:var(--starlight)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);background:var(--plate-2);border:1px solid var(--brass);
+  color:var(--parchment);padding:10px 18px;border-radius:99px;opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease;z-index:20}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#controls">操作盤へ移動</a>
+<header>
+  <h1>星図盤<span class="en">HOSHIZUBAN</span></h1>
+  <p class="lede">日時と場所を合わせると、その夜の星空を真鍮の早見盤に描きます。星をタップすると名前が分かり、見つけた星座は観測記録に刻めます。</p>
+</header>
+<main>
+  <section class="chart-wrap" aria-label="星座早見盤">
+    <canvas id="sky" width="880" height="880" role="img" aria-label="星空の図。星をタップすると名前を表示します"></canvas>
+    <p class="chart-note">中心が天頂、外周が地平線。頭上にかざす早見盤と同じ向きで、<b>東は左・西は右</b>です。星の大きさは明るさ（等級）を表します。</p>
+  </section>
+  <div class="panel" id="controls">
+    <section class="card" aria-labelledby="h-time">
+      <h2 id="h-time">日時と場所<span class="sub">WHEN / WHERE</span></h2>
+      <div class="row">
+        <label for="dateIn">日付</label><input type="date" id="dateIn">
+        <label for="timeIn">時刻</label><input type="time" id="timeIn">
+        <button id="nowBtn" class="primary" type="button">いま</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label for="timeSlider">時刻を動かす</label>
+        <input type="range" id="timeSlider" min="0" max="1439" step="5" aria-label="時刻スライダー（分）">
+        <button id="playBtn" type="button" aria-pressed="false">▶ 時間を流す</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label for="placeSel">観測地</label>
+        <select id="placeSel">
+          <option value="35.68,139.69" selected>東京</option>
+          <option value="34.69,135.50">大阪</option>
+          <option value="43.06,141.35">札幌</option>
+          <option value="33.59,130.40">福岡</option>
+          <option value="26.21,127.68">那覇</option>
+          <option value="38.27,140.87">仙台</option>
+          <option value="35.18,136.91">名古屋</option>
+        </select>
+        <span class="clock" id="clockLabel" aria-live="polite"></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="linesBtn" type="button" aria-pressed="true">星座線</button>
+        <button id="namesBtn" type="button" aria-pressed="true">星座名</button>
+        <button id="pngBtn" type="button">盤面をPNG保存</button>
+      </div>
+    </section>
+    <section class="card" aria-labelledby="h-moon">
+      <h2 id="h-moon">今夜の月<span class="sub">MOON</span></h2>
+      <div class="moonline">
+        <canvas id="moonCv" width="72" height="72" aria-hidden="true"></canvas>
+        <div>
+          <div id="moonText" class="clock"></div>
+          <div class="muted" id="moonNote"></div>
+        </div>
+      </div>
+    </section>
+    <section class="card" aria-labelledby="h-star">
+      <h2 id="h-star">選んだ星<span class="sub">STAR</span></h2>
+      <div id="starInfo" aria-live="polite"><span class="muted">盤面の星をタップ／クリックすると、名前・星座・高度・方位を表示します。キーボードでは ←→ で明るい星を順に選べます。</span></div>
+    </section>
+    <section class="card" aria-labelledby="h-log">
+      <h2 id="h-log">観測記録<span class="sub">OBSERVATION LOG</span></h2>
+      <div class="row" style="justify-content:space-between">
+        <span id="logSummary" class="clock"></span>
+        <span class="muted" id="logRank"></span>
+      </div>
+      <div class="progress" aria-hidden="true"><i id="logBar"></i></div>
+      <p class="muted" style="margin:4px 0 0">実際に空で見つけたら押して記録。青い印は「いま空に出ている」星座です。記録はこの端末に保存されます。</p>
+      <ul class="const-list" id="constList"></ul>
+    </section>
+  </div>
+</main>
+<footer>
+  <p>恒星の位置はJ2000分点の概略値、月の満ち欠けは朔望月からの近似です。観測の目安としてお使いください。／
+  <a href="https://studysaltmuse.github.io/">Museの工房へ戻る</a></p>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+/* 星データ: [名前, 赤経h, 赤緯°, 等級, 星座キー] */
+const STARS=[
+["ベテルギウス",5.919,7.41,.5,"ori"],["ベラトリックス",5.418,6.35,1.6,"ori"],["アルニタク",5.679,-1.94,1.9,"ori"],
+["アルニラム",5.604,-1.20,1.7,"ori"],["ミンタカ",5.533,-0.30,2.2,"ori"],["サイフ",5.796,-9.67,2.1,"ori"],["リゲル",5.242,-8.20,.1,"ori"],
+["ドゥーベ",11.062,61.75,1.8,"uma"],["メラク",11.031,56.38,2.4,"uma"],["フェクダ",11.897,53.69,2.4,"uma"],
+["メグレズ",12.257,57.03,3.3,"uma"],["アリオト",12.901,55.96,1.8,"uma"],["ミザール",13.399,54.93,2.3,"uma"],["アルカイド",13.792,49.31,1.9,"uma"],
+["カフ",0.153,59.15,2.3,"cas"],["シェダル",0.675,56.54,2.2,"cas"],["ツィー",0.945,60.72,2.5,"cas"],["ルクバー",1.430,60.24,2.7,"cas"],["セギン",1.907,63.67,3.4,"cas"],
+["デネブ",20.690,45.28,1.3,"cyg"],["サドル",20.371,40.26,2.2,"cyg"],["アルビレオ",19.512,27.96,3.1,"cyg"],["アルジャナ",20.770,33.97,2.5,"cyg"],["ファワリス",19.749,45.13,2.9,"cyg"],
+["ベガ",18.616,38.78,0,"lyr"],["シェリアク",18.835,33.36,3.5,"lyr"],["スラファト",18.982,32.69,3.2,"lyr"],["ゼータ・リラエ",18.746,37.61,4.4,"lyr"],
+["アルタイル",19.846,8.87,.8,"aql"],["タラゼド",19.770,10.61,2.7,"aql"],["アルシャイン",19.922,6.41,3.7,"aql"],
+["アルデバラン",4.599,16.51,.9,"tau"],["エルナト",5.438,28.61,1.7,"tau"],["アルキオネ（すばる）",3.791,24.11,2.9,"tau"],["ガンマ・タウリ",4.329,15.63,3.7,"tau"],
+["カストル",7.577,31.89,1.6,"gem"],["ポルックス",7.755,28.03,1.1,"gem"],["アルヘナ",6.629,16.40,1.9,"gem"],["ワサト",7.335,21.98,3.5,"gem"],["メブスタ",6.732,25.13,2.9,"gem"],
+["レグルス",10.139,11.97,1.4,"leo"],["デネボラ",11.817,14.57,2.1,"leo"],["アルギエバ",10.333,19.84,2.1,"leo"],["ゾスマ",11.235,20.52,2.6,"leo"],["エタ・レオニス",10.122,16.76,3.5,"leo"],["アドハフェラ",10.278,23.42,3.4,"leo"],
+["アンタレス",16.490,-26.43,1.0,"sco"],["アクラブ",16.091,-19.81,2.6,"sco"],["ジュバ",16.005,-22.62,2.3,"sco"],["パイ・スコルピイ",15.981,-26.11,2.9,"sco"],
+["タウ・スコルピイ",16.598,-25.59,2.8,"sco"],["イプシロン・スコルピイ",16.836,-34.29,2.3,"sco"],["ミュー・スコルピイ",16.865,-38.05,3.0,"sco"],
+["ゼータ・スコルピイ",16.911,-42.36,3.6,"sco"],["エタ・スコルピイ",17.202,-43.24,3.3,"sco"],["サルガス",17.622,-42.99,1.9,"sco"],["シャウラ",17.560,-37.10,1.6,"sco"],["レサト",17.512,-37.30,2.7,"sco"],
+["カウス・アウストラリス",18.403,-34.38,1.8,"sgr"],["カウス・メディア",18.350,-29.83,2.7,"sgr"],["カウス・ボレアリス",18.466,-25.42,2.8,"sgr"],
+["アスケラ",19.043,-29.88,2.6,"sgr"],["ヌンキ",18.921,-26.30,2.0,"sgr"],["アルナスル",18.096,-30.42,3.0,"sgr"],["ファイ・サジタリイ",18.762,-26.99,3.2,"sgr"],["タウ・サジタリイ",19.116,-27.67,3.3,"sgr"],
+["マルカブ",23.079,15.21,2.5,"peg"],["シェアト",23.062,28.08,2.4,"peg"],["アルゲニブ",0.220,15.18,2.8,"peg"],
+["アルフェラッツ",0.139,29.09,2.1,"and"],["ミラク",1.162,35.62,2.1,"and"],["アルマク",2.065,42.33,2.3,"and"],
+["ミルファク",3.405,49.86,1.8,"per"],["アルゴル",3.137,40.96,2.1,"per"],["ガンマ・ペルセイ",3.080,53.51,2.9,"per"],["デルタ・ペルセイ",3.715,47.80,3.0,"per"],["イプシロン・ペルセイ",3.964,40.01,2.9,"per"],
+["カペラ",5.278,45.99,.1,"aur"],["メンカリナン",5.992,44.95,1.9,"aur"],["テータ・アウリガエ",5.995,37.21,2.7,"aur"],["イオタ・アウリガエ",4.950,33.16,2.7,"aur"],
+["シリウス",6.752,-16.72,-1.5,"cma"],["ミルザム",6.378,-17.96,2.0,"cma"],["ウェゼン",7.140,-26.39,1.8,"cma"],["アダーラ",6.977,-28.97,1.5,"cma"],["アルドラ",7.401,-29.30,2.4,"cma"],
+["プロキオン",7.655,5.22,.4,"cmi"],["ゴメイサ",7.452,8.29,2.9,"cmi"],
+["ポラリス（北極星）",2.530,89.26,2.0,"umi"],["コカブ",14.845,74.16,2.1,"umi"],["フェルカド",15.345,71.83,3.0,"umi"],
+["イルドゥン",17.537,86.59,4.4,"umi"],["イプシロン・ウルサエ・ミノリス",16.766,82.04,4.2,"umi"],["ゼータ・ウルサエ・ミノリス",15.734,77.79,4.3,"umi"],
+["アークトゥルス",14.261,19.18,-.05,"boo"],["ネッカル",15.032,40.39,3.5,"boo"],["セギヌス",14.535,38.31,3.0,"boo"],["イザール",14.750,27.07,2.4,"boo"],["ムフリド",13.911,18.40,2.7,"boo"],["ロー・ボーティス",14.529,30.37,3.6,"boo"],
+["スピカ",13.420,-11.16,1.0,"vir"],["ポリマ",12.694,-1.45,2.7,"vir"],["ウィンデミアトリクス",13.036,10.96,2.9,"vir"],["ヘゼ",13.578,-0.60,3.4,"vir"],["ザビヤバ",11.844,1.76,3.6,"vir"],
+["フォーマルハウト",22.961,-29.62,1.2,"psa"],["ディフダ",0.726,-17.99,2.0,"cet"],
+["ハマル",2.119,23.46,2.0,"ari"],["シェラタン",1.911,20.81,2.6,"ari"],
+["ズベンエスカリ",15.283,-9.38,2.6,"lib"],["ズベンエルゲヌビ",14.848,-16.04,2.8,"lib"],
+["ラスアルハゲ",17.588,12.56,2.1,"oph"],["サビク",17.173,-15.72,2.4,"oph"],
+["コルネフォロス",16.503,21.49,2.8,"her"],["ゼータ・ヘルクリス",16.688,31.61,2.8,"her"],["イプシロン・ヘルクリス",17.005,30.93,3.9,"her"],["パイ・ヘルクリス",17.250,36.81,3.2,"her"],["エタ・ヘルクリス",16.714,38.92,3.5,"her"],
+["アルフェッカ",15.578,26.71,2.2,"crb"],["ヌサカン",15.464,29.11,3.7,"crb"],["テータ・コロナエ",15.388,31.36,4.1,"crb"],["ガンマ・コロナエ",15.711,26.30,3.8,"crb"],["デルタ・コロナエ",15.826,26.07,4.6,"crb"],
+["プレセペ（星団）",8.671,19.98,3.7,"cnc"],["アセルス・ボレアリス",8.721,21.47,4.7,"cnc"],["アキュベンス",8.975,11.86,4.3,"cnc"]
+];
+/* 星座: キー→{name, lines:[[星名,星名]...], label:ラベルを置く星名} */
+const CONST={
+ori:{name:"オリオン座",label:"アルニラム",lines:[["ベテルギウス","ベラトリックス"],["ベテルギウス","アルニタク"],["ベラトリックス","ミンタカ"],["ミンタカ","アルニラム"],["アルニラム","アルニタク"],["アルニタク","サイフ"],["ミンタカ","リゲル"],["サイフ","リゲル"]]},
+uma:{name:"おおぐま座（北斗七星）",label:"アリオト",lines:[["ドゥーベ","メラク"],["メラク","フェクダ"],["フェクダ","メグレズ"],["メグレズ","ドゥーベ"],["メグレズ","アリオト"],["アリオト","ミザール"],["ミザール","アルカイド"]]},
+cas:{name:"カシオペヤ座",label:"ツィー",lines:[["カフ","シェダル"],["シェダル","ツィー"],["ツィー","ルクバー"],["ルクバー","セギン"]]},
+cyg:{name:"はくちょう座",label:"サドル",lines:[["デネブ","サドル"],["サドル","アルビレオ"],["ファワリス","サドル"],["サドル","アルジャナ"]]},
+lyr:{name:"こと座",label:"ベガ",lines:[["ベガ","ゼータ・リラエ"],["ゼータ・リラエ","シェリアク"],["シェリアク","スラファト"],["スラファト","ベガ"]]},
+aql:{name:"わし座",label:"アルタイル",lines:[["タラゼド","アルタイル"],["アルタイル","アルシャイン"]]},
+tau:{name:"おうし座",label:"アルデバラン",lines:[["アルキオネ（すばる）","ガンマ・タウリ"],["ガンマ・タウリ","アルデバラン"],["アルデバラン","エルナト"]]},
+gem:{name:"ふたご座",label:"ポルックス",lines:[["カストル","ワサト"],["ポルックス","ワサト"],["ワサト","アルヘナ"],["カストル","メブスタ"]]},
+leo:{name:"しし座",label:"レグルス",lines:[["レグルス","エタ・レオニス"],["エタ・レオニス","アルギエバ"],["アルギエバ","アドハフェラ"],["アドハフェラ","ゾスマ"],["ゾスマ","デネボラ"],["アルギエバ","ゾスマ"]]},
+sco:{name:"さそり座",label:"アンタレス",lines:[["アクラブ","ジュバ"],["ジュバ","パイ・スコルピイ"],["ジュバ","アンタレス"],["アンタレス","タウ・スコルピイ"],["タウ・スコルピイ","イプシロン・スコルピイ"],["イプシロン・スコルピイ","ミュー・スコルピイ"],["ミュー・スコルピイ","ゼータ・スコルピイ"],["ゼータ・スコルピイ","エタ・スコルピイ"],["エタ・スコルピイ","サルガス"],["サルガス","シャウラ"],["シャウラ","レサト"]]},
+sgr:{name:"いて座（ティーポット）",label:"カウス・メディア",lines:[["アルナスル","カウス・メディア"],["カウス・メディア","カウス・アウストラリス"],["カウス・アウストラリス","アスケラ"],["アスケラ","タウ・サジタリイ"],["タウ・サジタリイ","ヌンキ"],["ヌンキ","ファイ・サジタリイ"],["ファイ・サジタリイ","カウス・ボレアリス"],["カウス・ボレアリス","カウス・メディア"],["ファイ・サジタリイ","カウス・アウストラリス"]]},
+peg:{name:"ペガスス座（秋の四辺形）",label:"マルカブ",lines:[["マルカブ","シェアト"],["シェアト","アルフェラッツ"],["アルフェラッツ","アルゲニブ"],["アルゲニブ","マルカブ"]]},
+and:{name:"アンドロメダ座",label:"ミラク",lines:[["アルフェラッツ","ミラク"],["ミラク","アルマク"]]},
+per:{name:"ペルセウス座",label:"ミルファク",lines:[["ガンマ・ペルセイ","ミルファク"],["ミルファク","デルタ・ペルセイ"],["デルタ・ペルセイ","イプシロン・ペルセイ"],["ミルファク","アルゴル"]]},
+aur:{name:"ぎょしゃ座",label:"カペラ",lines:[["カペラ","メンカリナン"],["メンカリナン","テータ・アウリガエ"],["テータ・アウリガエ","エルナト"],["エルナト","イオタ・アウリガエ"],["イオタ・アウリガエ","カペラ"]]},
+cma:{name:"おおいぬ座",label:"シリウス",lines:[["ミルザム","シリウス"],["シリウス","ウェゼン"],["ウェゼン","アダーラ"],["ウェゼン","アルドラ"]]},
+cmi:{name:"こいぬ座",label:"プロキオン",lines:[["ゴメイサ","プロキオン"]]},
+umi:{name:"こぐま座",label:"ポラリス（北極星）",lines:[["ポラリス（北極星）","イルドゥン"],["イルドゥン","イプシロン・ウルサエ・ミノリス"],["イプシロン・ウルサエ・ミノリス","ゼータ・ウルサエ・ミノリス"],["ゼータ・ウルサエ・ミノリス","コカブ"],["コカブ","フェルカド"],["フェルカド","ゼータ・ウルサエ・ミノリス"]]},
+boo:{name:"うしかい座",label:"アークトゥルス",lines:[["アークトゥルス","ムフリド"],["アークトゥルス","イザール"],["イザール","ロー・ボーティス"],["ロー・ボーティス","セギヌス"],["セギヌス","ネッカル"],["ネッカル","イザール"]]},
+vir:{name:"おとめ座",label:"スピカ",lines:[["ザビヤバ","ウィンデミアトリクス"],["ウィンデミアトリクス","ポリマ"],["ポリマ","ヘゼ"],["ヘゼ","スピカ"]]},
+psa:{name:"みなみのうお座",label:"フォーマルハウト",lines:[]},
+cet:{name:"くじら座",label:"ディフダ",lines:[]},
+ari:{name:"おひつじ座",label:"ハマル",lines:[["シェラタン","ハマル"]]},
+lib:{name:"てんびん座",label:"ズベンエスカリ",lines:[["ズベンエルゲヌビ","ズベンエスカリ"]]},
+oph:{name:"へびつかい座",label:"ラスアルハゲ",lines:[["ラスアルハゲ","サビク"]]},
+her:{name:"ヘルクレス座",label:"ゼータ・ヘルクリス",lines:[["コルネフォロス","ゼータ・ヘルクリス"],["ゼータ・ヘルクリス","イプシロン・ヘルクリス"],["イプシロン・ヘルクリス","パイ・ヘルクリス"],["パイ・ヘルクリス","エタ・ヘルクリス"],["エタ・ヘルクリス","ゼータ・ヘルクリス"]]},
+crb:{name:"かんむり座",label:"アルフェッカ",lines:[["テータ・コロナエ","ヌサカン"],["ヌサカン","アルフェッカ"],["アルフェッカ","ガンマ・コロナエ"],["ガンマ・コロナエ","デルタ・コロナエ"]]},
+cnc:{name:"かに座",label:"プレセペ（星団）",lines:[["アセルス・ボレアリス","プレセペ（星団）"],["プレセペ（星団）","アキュベンス"]]}
+};
+
+const $=id=>document.getElementById(id);
+const D2R=Math.PI/180, R2D=180/Math.PI;
+const starByName={}; STARS.forEach(s=>starByName[s[0]]=s);
+const state={date:new Date(),lat:35.68,lon:139.69,lines:true,names:true,selected:null,playing:false,playTimer:null};
+let plotted=[]; /* {s,x,y,alt,az} */
+
+/* --- 天文計算 --- */
+function julianDate(d){return d.getTime()/86400000+2440587.5}
+function gmstDeg(d){ /* グリニッジ平均恒星時（度） */
+  const jd=julianDate(d), T=(jd-2451545)/36525;
+  let g=280.46061837+360.98564736629*(jd-2451545)+0.000387933*T*T;
+  return ((g%360)+360)%360;
+}
+function altAz(raH,decDeg,d,lat,lon){
+  const lst=(gmstDeg(d)+lon)%360;             /* 地方恒星時 */
+  let ha=(lst-raH*15+540)%360-180;            /* 時角 */
+  const haR=ha*D2R, decR=decDeg*D2R, latR=lat*D2R;
+  const sinAlt=Math.sin(decR)*Math.sin(latR)+Math.cos(decR)*Math.cos(latR)*Math.cos(haR);
+  const alt=Math.asin(Math.max(-1,Math.min(1,sinAlt)));
+  const cosAz=(Math.sin(decR)-Math.sin(alt)*Math.sin(latR))/(Math.cos(alt)*Math.cos(latR)||1e-9);
+  let az=Math.acos(Math.max(-1,Math.min(1,cosAz)))*R2D;
+  if(Math.sin(haR)>0) az=360-az;              /* 北から東回り */
+  return {alt:alt*R2D,az};
+}
+function moonAge(d){ /* 朔望月近似: 2000-01-06 18:14 UTC の新月を基準 */
+  const syn=29.53058867, base=Date.UTC(2000,0,6,18,14);
+  const age=((d.getTime()-base)/86400000)%syn;
+  return (age+syn)%syn;
+}
+
+/* --- 描画 --- */
+const cv=$("sky"), ctx=cv.getContext("2d");
+function draw(){
+  const W=cv.width, C=W/2, R=C-46;
+  ctx.clearRect(0,0,W,W);
+  /* 盤面 */
+  const g=ctx.createRadialGradient(C,C,0,C,C,R);
+  g.addColorStop(0,"#1b2655"); g.addColorStop(.7,"#121a3e"); g.addColorStop(1,"#0a0f28");
+  ctx.fillStyle=g; ctx.beginPath(); ctx.arc(C,C,R,0,7); ctx.fill();
+  /* 高度リング 30/60° */
+  ctx.strokeStyle="rgba(159,194,255,.16)"; ctx.lineWidth=1;
+  [30,60].forEach(a=>{ctx.beginPath();ctx.arc(C,C,R*(90-a)/90,0,7);ctx.stroke()});
+  /* 真鍮の縁と目盛り */
+  ctx.strokeStyle="#c9a45c"; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(C,C,R,0,7); ctx.stroke();
+  ctx.strokeStyle="rgba(201,164,92,.55)"; ctx.lineWidth=1.4;
+  for(let i=0;i<72;i++){const a=i*5*D2R,len=i%6===0?16:8;
+    ctx.beginPath();
+    ctx.moveTo(C+Math.sin(a)*(R+4),C-Math.cos(a)*(R+4));
+    ctx.lineTo(C+Math.sin(a)*(R+4+len),C-Math.cos(a)*(R+4+len));ctx.stroke();}
+  /* 方位（早見盤: 東が左） */
+  ctx.fillStyle="#ece5d3"; ctx.font="600 26px 'Hiragino Mincho ProN',serif"; ctx.textAlign="center"; ctx.textBaseline="middle";
+  [["北",0],["東",90],["南",180],["西",270]].forEach(([t,az])=>{
+    const a=az*D2R; ctx.fillText(t,C-Math.sin(a)*(R+34),C-Math.cos(a)*(R+34));});
+  ctx.font="15px sans-serif"; ctx.fillStyle="#a9b2d4";
+  [["北東",45],["南東",135],["南西",225],["北西",315]].forEach(([t,az])=>{
+    const a=az*D2R; ctx.fillText(t,C-Math.sin(a)*(R+30),C-Math.cos(a)*(R+30));});
+  /* 星の位置計算 */
+  plotted=[];
+  const pos={};
+  STARS.forEach(s=>{
+    const {alt,az}=altAz(s[1],s[2],state.date,state.lat,state.lon);
+    if(alt<-2) return;
+    const r=R*(90-Math.max(0,alt))/90, a=az*D2R;
+    const x=C-Math.sin(a)*r, y=C-Math.cos(a)*r;
+    const p={s,x,y,alt,az}; plotted.push(p); pos[s[0]]=p;
+  });
+  /* 星座線 */
+  if(state.lines){
+    ctx.strokeStyle="rgba(201,164,92,.5)"; ctx.lineWidth=1.6;
+    Object.values(CONST).forEach(c=>c.lines.forEach(([a,b])=>{
+      if(pos[a]&&pos[b]&&pos[a].alt>0&&pos[b].alt>0){
+        ctx.beginPath();ctx.moveTo(pos[a].x,pos[a].y);ctx.lineTo(pos[b].x,pos[b].y);ctx.stroke();}}));
+  }
+  /* 星 */
+  plotted.forEach(p=>{
+    if(p.alt<=0) return;
+    const mag=p.s[3], rad=Math.max(1.6,6.4-mag*1.15);
+    const fade=Math.min(1,.35+p.alt/25);
+    if(mag<1.2){const hg=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,rad*3.4);
+      hg.addColorStop(0,`rgba(210,228,255,${.5*fade})`);hg.addColorStop(1,"rgba(210,228,255,0)");
+      ctx.fillStyle=hg;ctx.beginPath();ctx.arc(p.x,p.y,rad*3.4,0,7);ctx.fill();}
+    ctx.fillStyle=`rgba(240,244,255,${fade})`;
+    ctx.beginPath();ctx.arc(p.x,p.y,rad,0,7);ctx.fill();
+  });
+  /* 星座名 */
+  if(state.names){
+    ctx.font="600 19px 'Hiragino Mincho ProN','Yu Mincho',serif"; ctx.textAlign="center";
+    Object.values(CONST).forEach(c=>{
+      const p=pos[c.label];
+      if(p&&p.alt>8){
+        ctx.fillStyle="rgba(10,15,40,.55)";
+        const w=ctx.measureText(c.name).width;
+        ctx.fillRect(p.x-w/2-4,p.y+12,w+8,24);
+        ctx.fillStyle="#e8cf9a"; ctx.fillText(c.name,p.x,p.y+25);
+      }});
+  }
+  /* 選択星の輪 */
+  if(state.selected){
+    const p=plotted.find(q=>q.s[0]===state.selected);
+    if(p&&p.alt>0){
+      ctx.strokeStyle="#ffd98a";ctx.lineWidth=2.4;
+      ctx.beginPath();ctx.arc(p.x,p.y,15,0,7);ctx.stroke();
+      ctx.font="600 20px sans-serif";ctx.fillStyle="#ffd98a";ctx.textAlign="center";
+      ctx.fillText(p.s[0],p.x,p.y-26);
+    }
+  }
+  updateClock(); updateMoon(); updateConstList(pos);
+}
+function fmtDate(d){
+  const w="日月火水木金土"[d.getDay()];
+  return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日（${w}）`;
+}
+function updateClock(){
+  const d=state.date, hh=String(d.getHours()).padStart(2,"0"), mm=String(d.getMinutes()).padStart(2,"0");
+  $("clockLabel").innerHTML=`<b>${hh}:${mm}</b> ${fmtDate(d)}`;
+  $("dateIn").value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  $("timeIn").value=`${hh}:${mm}`;
+  $("timeSlider").value=d.getHours()*60+d.getMinutes();
+}
+function updateMoon(){
+  const age=moonAge(state.date), syn=29.53058867;
+  const illum=(1-Math.cos(2*Math.PI*age/syn))/2;
+  const names=[[1.8,"新月"],[5.5,"三日月"],[9.2,"上弦の月"],[13.8,"十三夜月"],[16.2,"満月"],[20.5,"寝待月"],[23.8,"下弦の月"],[27.5,"有明の月"],[99,"新月まえ"]];
+  const nm=names.find(n=>age<n[0])[1];
+  $("moonText").innerHTML=`<b>${nm}</b>　月齢 ${age.toFixed(1)}`;
+  $("moonNote").textContent=`輝面比 約${Math.round(illum*100)}%`+(illum>.75?"。月明かりが強い夜です。明るい星から探しましょう。":illum<.25?"。月明かりが少なく、星見に向いた夜です。":"。");
+  const mc=$("moonCv").getContext("2d"); mc.clearRect(0,0,72,72);
+  mc.fillStyle="#232c58"; mc.beginPath(); mc.arc(36,36,30,0,7); mc.fill();
+  mc.save(); mc.beginPath(); mc.arc(36,36,30,0,7); mc.clip();
+  mc.fillStyle="#f2e3b3";
+  const k=Math.cos(2*Math.PI*age/syn); /* 1=新月 -1=満月 */
+  mc.beginPath();
+  if(age<syn/2){ /* 満ちていく: 右側が光る */
+    mc.arc(36,36,30,-Math.PI/2,Math.PI/2);
+    mc.ellipse(36,36,Math.abs(k)*30,30,0,Math.PI/2,-Math.PI/2,k>0);
+  }else{
+    mc.arc(36,36,30,Math.PI/2,Math.PI*1.5);
+    mc.ellipse(36,36,Math.abs(k)*30,30,0,-Math.PI/2,Math.PI/2,k>0);
+  }
+  mc.fill(); mc.restore();
+  mc.strokeStyle="rgba(201,164,92,.6)"; mc.beginPath(); mc.arc(36,36,30,0,7); mc.stroke();
+}
+
+/* --- 観測記録 --- */
+const LOG_KEY="hoshizuban-log-v1";
+function loadLog(){
+  try{const v=JSON.parse(localStorage.getItem(LOG_KEY));
+    if(Array.isArray(v)) return new Set(v.filter(k=>CONST[k]));}catch(e){}
+  return new Set();
+}
+let log=loadLog();
+function saveLog(){try{localStorage.setItem(LOG_KEY,JSON.stringify([...log]))}catch(e){toast("記録を保存できませんでした")}}
+const RANKS=[[0,"星見習い"],[5,"星めぐり"],[10,"星の案内人"],[15,"星図の達人"],[20,"全星座制覇"],[28,"星図盤マスター"]];
+function updateConstList(pos){
+  const keys=Object.keys(CONST), total=keys.length;
+  $("logSummary").innerHTML=`見つけた星座 <b>${log.size}</b> / ${total}`;
+  $("logBar").style.width=(log.size/total*100)+"%";
+  $("logRank").textContent="称号: "+[...RANKS].reverse().find(r=>log.size>=r[0])[1];
+  const ul=$("constList"); ul.innerHTML="";
+  keys.forEach(k=>{
+    const c=CONST[k];
+    const visible=STARS.some(s=>s[4]===k&&pos[s[0]]&&pos[s[0]].alt>10);
+    const li=document.createElement("li"); if(log.has(k)) li.className="done";
+    const b=document.createElement("button"); b.type="button";
+    b.setAttribute("aria-pressed",log.has(k)?"true":"false");
+    b.innerHTML=`<span>${log.has(k)?"★ ":""}${c.name}</span><span class="vis">${visible?"● 出ている":""}</span>`;
+    b.addEventListener("click",()=>{
+      if(log.has(k)){log.delete(k);toast(c.name+" の記録を取り消しました")}
+      else{log.add(k);toast("★ "+c.name+" を記録しました（"+log.size+"/"+total+"）")}
+      saveLog(); draw();
+    });
+    li.appendChild(b); ul.appendChild(li);
+  });
+}
+
+/* --- 星の選択 --- */
+const AZ16=["北","北北東","北東","東北東","東","東南東","南東","南南東","南","南南西","南西","西南西","西","西北西","北西","北北西"];
+function showStar(p){
+  state.selected=p.s[0];
+  const c=CONST[p.s[4]];
+  $("starInfo").innerHTML=
+    `<div class="name">${p.s[0]}</div>`+
+    `<div class="meta">${c?c.name:""}　${p.s[3].toFixed(1)}等星<br>`+
+    `高度 ${p.alt.toFixed(0)}°　方位 ${AZ16[Math.round(p.az/22.5)%16]}（${p.az.toFixed(0)}°）`+
+    (p.alt<15?"<br>地平線に低く、見つけにくい位置です。":p.alt>60?"<br>頭上高く、見やすい位置です。":"")+
+    `</div>`;
+  draw();
+}
+cv.addEventListener("click",ev=>{
+  const rect=cv.getBoundingClientRect();
+  const x=(ev.clientX-rect.left)*cv.width/rect.width;
+  const y=(ev.clientY-rect.top)*cv.height/rect.height;
+  let best=null,bd=34*cv.width/rect.width;
+  plotted.forEach(p=>{if(p.alt<=0)return;
+    const d=Math.hypot(p.x-x,p.y-y); if(d<bd){bd=d;best=p}});
+  if(best) showStar(best);
+  else toast("近くに星がありません。明るい星を狙ってください");
+});
+document.addEventListener("keydown",ev=>{
+  if(ev.target.matches("input,select,textarea")) return;
+  if(ev.key!=="ArrowRight"&&ev.key!=="ArrowLeft") return;
+  const vis=plotted.filter(p=>p.alt>0).sort((a,b)=>a.s[3]-b.s[3]);
+  if(!vis.length) return;
+  let i=vis.findIndex(p=>p.s[0]===state.selected);
+  i=(i+(ev.key==="ArrowRight"?1:-1)+vis.length)%vis.length;
+  showStar(vis[i]); ev.preventDefault();
+});
+
+/* --- 操作 --- */
+let toastTimer=null;
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2600)}
+function setDateFromInputs(){
+  const dv=$("dateIn").value, tv=$("timeIn").value;
+  if(!dv||!tv) return;
+  const [y,m,dd]=dv.split("-").map(Number), [hh,mm]=tv.split(":").map(Number);
+  state.date=new Date(y,m-1,dd,hh,mm); draw();
+}
+$("dateIn").addEventListener("change",setDateFromInputs);
+$("timeIn").addEventListener("change",setDateFromInputs);
+$("timeSlider").addEventListener("input",e=>{
+  const v=+e.target.value, d=new Date(state.date);
+  d.setHours(Math.floor(v/60),v%60,0,0); state.date=d; draw();
+});
+$("nowBtn").addEventListener("click",()=>{state.date=new Date();draw();toast("現在の星空を表示しています")});
+$("placeSel").addEventListener("change",e=>{
+  const [la,lo]=e.target.value.split(",").map(Number);
+  state.lat=la; state.lon=lo; draw();
+});
+$("linesBtn").addEventListener("click",e=>{
+  state.lines=!state.lines; e.currentTarget.setAttribute("aria-pressed",state.lines); draw();});
+$("namesBtn").addEventListener("click",e=>{
+  state.names=!state.names; e.currentTarget.setAttribute("aria-pressed",state.names); draw();});
+$("playBtn").addEventListener("click",e=>{
+  state.playing=!state.playing;
+  e.currentTarget.setAttribute("aria-pressed",state.playing);
+  e.currentTarget.textContent=state.playing?"⏸ 止める":"▶ 時間を流す";
+  if(state.playing){
+    const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    state.playTimer=setInterval(()=>{
+      state.date=new Date(state.date.getTime()+(reduced?30:10)*60000); draw();
+    },reduced?900:450);
+  }else clearInterval(state.playTimer);
+});
+$("pngBtn").addEventListener("click",()=>{
+  const a=document.createElement("a");
+  const d=state.date;
+  a.download=`hoshizuban-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}-${String(d.getHours()).padStart(2,"0")}${String(d.getMinutes()).padStart(2,"0")}.png`;
+  a.href=cv.toDataURL("image/png"); a.click();
+  toast("盤面のPNGを保存しました");
+});
+draw();
+</script>
+</body>
+</html>
