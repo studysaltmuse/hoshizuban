@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>星図盤（Hoshizuban）— 星座早見と観測記録</title>
-<meta name="description" content="日時と場所から今夜の星空を描く星座早見盤。主要20星座・約110の恒星、月の満ち欠け、見た星座の観測記録つき。">
+<meta name="description" content="日時と場所から今夜の星空を描く星座早見盤。主要28星座・126恒星、流星群の放射点、月の満ち欠け、見た星座の観測記録つき。">
 <meta name="theme-color" content="#0b1026">
 <style>
 :root{
@@ -110,6 +110,7 @@ footer a{color:var(--starlight)}
       <div class="row" style="margin-top:10px">
         <button id="linesBtn" type="button" aria-pressed="true">星座線</button>
         <button id="namesBtn" type="button" aria-pressed="true">星座名</button>
+        <button id="meteorBtn" type="button" aria-pressed="true">流星群</button>
         <button id="pngBtn" type="button">盤面をPNG保存</button>
       </div>
     </section>
@@ -122,6 +123,11 @@ footer a{color:var(--starlight)}
           <div class="muted" id="moonNote"></div>
         </div>
       </div>
+    </section>
+    <section class="card" aria-labelledby="h-meteor">
+      <h2 id="h-meteor">流星群<span class="sub">METEOR SHOWERS</span></h2>
+      <div id="meteorInfo" class="clock" aria-live="polite"></div>
+      <p class="muted" id="meteorNote" style="margin:6px 0 0"></p>
     </section>
     <section class="card" aria-labelledby="h-star">
       <h2 id="h-star">選んだ星<span class="sub">STAR</span></h2>
@@ -217,7 +223,13 @@ cnc:{name:"かに座",label:"プレセペ（星団）",lines:[["アセルス・�
 const $=id=>document.getElementById(id);
 const D2R=Math.PI/180, R2D=180/Math.PI;
 const starByName={}; STARS.forEach(s=>starByName[s[0]]=s);
-const state={date:new Date(),lat:35.68,lon:139.69,lines:true,names:true,selected:null,playing:false,playTimer:null};
+const state={date:new Date(),lat:35.68,lon:139.69,lines:true,names:true,meteors:true,selected:null,playing:false,playTimer:null};
+/* 主要流星群: [名前, 極大月, 極大日, 放射点赤経h, 赤緯°, 目安ZHR] 極大日は年により±1日ほど動く */
+const METEORS=[
+["しぶんぎ座流星群",1,4,15.33,49.5,80],["こと座流星群",4,22,18.07,33.3,18],
+["みずがめ座η流星群",5,6,22.53,-1.0,50],["ペルセウス座流星群",8,13,3.07,57.9,100],
+["オリオン座流星群",10,21,6.33,15.6,20],["しし座流星群",11,17,10.13,21.6,15],
+["ふたご座流星群",12,14,7.53,32.6,120],["こぐま座流星群",12,22,14.47,75.3,10]];
 let plotted=[]; /* {s,x,y,alt,az} */
 
 /* --- 天文計算 --- */
@@ -242,6 +254,17 @@ function moonAge(d){ /* 朔望月近似: 2000-01-06 18:14 UTC の新月を基準
   const syn=29.53058867, base=Date.UTC(2000,0,6,18,14);
   const age=((d.getTime()-base)/86400000)%syn;
   return (age+syn)%syn;
+}
+
+function meteorStatus(d){
+  const dayMs=86400000, cur=new Date(d.getFullYear(),d.getMonth(),d.getDate());
+  let best=null;
+  for(const m of METEORS) for(const y of [d.getFullYear()-1,d.getFullYear(),d.getFullYear()+1]){
+    const peak=new Date(y,m[1]-1,m[2]);
+    const diff=Math.round((peak-cur)/dayMs); /* 正=極大まで、負=極大から */
+    if(!best||Math.abs(diff)<Math.abs(best.diff)) best={m,peak,diff};
+  }
+  return best; /* 直近の極大（前後どちらか近い方） */
 }
 
 /* --- 描画 --- */
@@ -298,17 +321,60 @@ function draw(){
     ctx.fillStyle=`rgba(240,244,255,${fade})`;
     ctx.beginPath();ctx.arc(p.x,p.y,rad,0,7);ctx.fill();
   });
-  /* 星座名 */
+  /* 星座名（重なり回避: 候補位置を順に試し、既出ラベルとぶつからない所へ） */
   if(state.names){
     ctx.font="600 19px 'Hiragino Mincho ProN','Yu Mincho',serif"; ctx.textAlign="center";
+    const placed=[];
+    const overlaps=(x,y,w)=>placed.some(q=>Math.abs(q.x-x)<(q.w+w)/2+6&&Math.abs(q.y-y)<26);
     Object.values(CONST).forEach(c=>{
       const p=pos[c.label];
-      if(p&&p.alt>8){
-        ctx.fillStyle="rgba(10,15,40,.55)";
-        const w=ctx.measureText(c.name).width;
-        ctx.fillRect(p.x-w/2-4,p.y+12,w+8,24);
-        ctx.fillStyle="#e8cf9a"; ctx.fillText(c.name,p.x,p.y+25);
-      }});
+      if(!p||p.alt<=8) return;
+      const w=ctx.measureText(c.name).width;
+      const cands=[[0,25],[0,-22],[w/2+18,6],[-w/2-18,6],[w/2+14,28],[-w/2-14,28],[0,48],[0,-44]];
+      let spot=null;
+      for(const [dx,dy] of cands){
+        const x=Math.max(w/2+6,Math.min(W-w/2-6,p.x+dx)), y=p.y+dy;
+        if(Math.hypot(x-C,y-C)>R-14) continue;
+        if(!overlaps(x,y,w)){spot={x,y};break}
+      }
+      if(!spot) return; /* 置く場所がなければ省略（星と線は残る） */
+      placed.push({x:spot.x,y:spot.y,w});
+      ctx.fillStyle="rgba(10,15,40,.55)";
+      ctx.fillRect(spot.x-w/2-4,spot.y-13,w+8,24);
+      ctx.fillStyle="#e8cf9a"; ctx.fillText(c.name,spot.x,spot.y);
+    });
+  }
+  /* 流星群の放射点（極大±10日以内で地平線上なら） */
+  const met=meteorStatus(state.date);
+  if(state.meteors&&Math.abs(met.diff)<=10){
+    const {alt,az}=altAz(met.m[3],met.m[4],state.date,state.lat,state.lon);
+    if(alt>0){
+      const r=R*(90-alt)/90, a=az*D2R;
+      const x=C-Math.sin(a)*r, y=C-Math.cos(a)*r;
+      /* 放射点から伸びる流星の筋（日付シードで決定論的） */
+      let seed=(state.date.getFullYear()*372+(state.date.getMonth()+1)*31+state.date.getDate())>>>0;
+      const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+      ctx.lineCap="round";
+      for(let i=0;i<9;i++){
+        const ang=rnd()*Math.PI*2, d0=26+rnd()*70, len=34+rnd()*66;
+        const x1=x+Math.cos(ang)*d0, y1=y+Math.sin(ang)*d0;
+        const x2=x+Math.cos(ang)*(d0+len), y2=y+Math.sin(ang)*(d0+len);
+        if(Math.hypot(x2-C,y2-C)>R-6) continue;
+        const lg=ctx.createLinearGradient(x1,y1,x2,y2);
+        lg.addColorStop(0,"rgba(255,217,138,0)"); lg.addColorStop(1,"rgba(255,217,138,.85)");
+        ctx.strokeStyle=lg; ctx.lineWidth=2;
+        ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+      }
+      ctx.strokeStyle="#ffd98a"; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(x,y,11,0,7); ctx.stroke();
+      ctx.fillStyle="#ffd98a"; ctx.beginPath(); ctx.arc(x,y,3,0,7); ctx.fill();
+      ctx.font="600 17px 'Hiragino Mincho ProN','Yu Mincho',serif"; ctx.textAlign="center";
+      const label=met.m[0].replace("流星群","")+"・放射点";
+      const lw=ctx.measureText(label).width;
+      const lx=Math.max(lw/2+6,Math.min(W-lw/2-6,x)), ly=y> C? y-24 : y+34;
+      ctx.fillStyle="rgba(10,15,40,.6)"; ctx.fillRect(lx-lw/2-4,ly-13,lw+8,24);
+      ctx.fillStyle="#ffd98a"; ctx.fillText(label,lx,ly);
+    }
   }
   /* 選択星の輪 */
   if(state.selected){
@@ -320,7 +386,7 @@ function draw(){
       ctx.fillText(p.s[0],p.x,p.y-26);
     }
   }
-  updateClock(); updateMoon(); updateConstList(pos);
+  updateClock(); updateMoon(); updateMeteor(met); updateConstList(pos); refreshStarInfo();
 }
 function fmtDate(d){
   const w="日月火水木金土"[d.getDay()];
@@ -357,6 +423,24 @@ function updateMoon(){
   mc.strokeStyle="rgba(201,164,92,.6)"; mc.beginPath(); mc.arc(36,36,30,0,7); mc.stroke();
 }
 
+function updateMeteor(met){
+  const [name,mo,da,,,zhr]=met.m;
+  const when=met.diff===0?"今日が極大":met.diff>0?`極大まであと${met.diff}日`:`極大から${-met.diff}日`;
+  $("meteorInfo").innerHTML=`<b>${name}</b>　${when}`;
+  const {alt}=altAz(met.m[3],met.m[4],state.date,state.lat,state.lon);
+  $("meteorNote").textContent=
+    `極大は${mo}月${da}日ごろ（目安 ZHR ${zhr}）。`+
+    (Math.abs(met.diff)<=10
+      ? (alt>0?`いま放射点は高度${alt.toFixed(0)}°で盤面に金色で表示中。放射点から離れた空のほうが長い流星が見えます。`
+              :"いま放射点は地平線の下です。時刻を進めると盤面に現れます。")
+      :"極大の前後10日以内になると、盤面に放射点が金色で現れます。日付を合わせてみてください。");
+}
+function refreshStarInfo(){
+  if(!state.selected) return;
+  const p=plotted.find(q=>q.s[0]===state.selected);
+  if(p) renderStarInfo(p);
+}
+
 /* --- 観測記録 --- */
 const LOG_KEY="hoshizuban-log-v1";
 function loadLog(){
@@ -367,8 +451,13 @@ function loadLog(){
 let log=loadLog();
 function saveLog(){try{localStorage.setItem(LOG_KEY,JSON.stringify([...log]))}catch(e){toast("記録を保存できませんでした")}}
 const RANKS=[[0,"星見習い"],[5,"星めぐり"],[10,"星の案内人"],[15,"星図の達人"],[20,"全星座制覇"],[28,"星図盤マスター"]];
+let constListCache="";
 function updateConstList(pos){
   const keys=Object.keys(CONST), total=keys.length;
+  const visKey=keys.map(k=>STARS.some(s=>s[4]===k&&pos[s[0]]&&pos[s[0]].alt>10)?"1":"0").join("");
+  const cacheKey=visKey+"|"+[...log].sort().join(",");
+  if(cacheKey===constListCache) return; /* 再生中の再構築でフォーカスを奪わない */
+  constListCache=cacheKey;
   $("logSummary").innerHTML=`見つけた星座 <b>${log.size}</b> / ${total}`;
   $("logBar").style.width=(log.size/total*100)+"%";
   $("logRank").textContent="称号: "+[...RANKS].reverse().find(r=>log.size>=r[0])[1];
@@ -393,6 +482,10 @@ function updateConstList(pos){
 const AZ16=["北","北北東","北東","東北東","東","東南東","南東","南南東","南","南南西","南西","西南西","西","西北西","北西","北北西"];
 function showStar(p){
   state.selected=p.s[0];
+  renderStarInfo(p);
+  draw();
+}
+function renderStarInfo(p){
   const c=CONST[p.s[4]];
   $("starInfo").innerHTML=
     `<div class="name">${p.s[0]}</div>`+
@@ -400,7 +493,6 @@ function showStar(p){
     `高度 ${p.alt.toFixed(0)}°　方位 ${AZ16[Math.round(p.az/22.5)%16]}（${p.az.toFixed(0)}°）`+
     (p.alt<15?"<br>地平線に低く、見つけにくい位置です。":p.alt>60?"<br>頭上高く、見やすい位置です。":"")+
     `</div>`;
-  draw();
 }
 cv.addEventListener("click",ev=>{
   const rect=cv.getBoundingClientRect();
@@ -447,6 +539,8 @@ $("linesBtn").addEventListener("click",e=>{
   state.lines=!state.lines; e.currentTarget.setAttribute("aria-pressed",state.lines); draw();});
 $("namesBtn").addEventListener("click",e=>{
   state.names=!state.names; e.currentTarget.setAttribute("aria-pressed",state.names); draw();});
+$("meteorBtn").addEventListener("click",e=>{
+  state.meteors=!state.meteors; e.currentTarget.setAttribute("aria-pressed",state.meteors); draw();});
 $("playBtn").addEventListener("click",e=>{
   state.playing=!state.playing;
   e.currentTarget.setAttribute("aria-pressed",state.playing);
